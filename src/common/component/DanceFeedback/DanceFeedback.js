@@ -3,62 +3,80 @@ import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import { RNMediapipe } from '@thinksys/react-native-mediapipe';
 
 export default function App() {
-    const [feedback, setFeedback] = useState('Waiting for movement...');
+    const [feedback, setFeedback] = useState('අත් චලනය කරන්න...');
+    const [frameCounter, setFrameCounter] = useState(0);
 
     const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
-    console.log("Run")
+    const MARGIN = 0.00;
+    const VISIBILITY_THRESHOLD = 0.7;
 
     const handleLandmarks = (data) => {
-        if (!data || !data.landmarks || data.landmarks.length === 0) return;
 
-        const landmarks = data.landmarks;
-        console.log('🟢 Body Landmarks:', landmarks);
+        try {
+            // Convert string → JS object if necessary
+            const parsedData = typeof data === "string" ? JSON.parse(data) : data;
 
-        const LEFT_WRIST = 15;
-        const RIGHT_WRIST = 16;
-        const NOSE = 0;
+            if (parsedData && Array.isArray(parsedData.landmarks)) {
+                console.log("Landmarks Array:", parsedData.landmarks);
+            } else {
+                console.log("No landmarks found or invalid data:", parsedData);
+            }
+        } catch (error) {
+            console.error("JSON parse error:", error, data);
+        }
+        setFrameCounter(prev => prev + 1);
 
-        const leftWristY = landmarks[LEFT_WRIST]?.y;
-        const rightWristY = landmarks[RIGHT_WRIST]?.y;
-        const noseY = landmarks[NOSE]?.y;
-
-        if (leftWrist.y < nose.y && rightWrist.y < nose.y) {
-            feedback = "👏 Both Hands Up";
-        } else if (leftWrist.y > nose.y && rightWrist.y > nose.y) {
-            feedback = "👇 Hands Down";
-        } else {
-            feedback = "✋ Adjust your hands";
+        const { landmarks } = data;
+        if (!landmarks) {
+            setFeedback('📡 landmarks නොමැත');
+            return;
         }
 
-    };
+        // Object නම් array එකක් කරලා ගන්න
+        const points = Array.isArray(landmarks)
+            ? landmarks
+            : Object.values(landmarks);
 
-    const getFeedback = (landmarks) => {
-        const nose = landmarks[0];
-        const leftWrist = landmarks[15];
-        const rightWrist = landmarks[16];
-        const leftShoulder = landmarks[11];
-        const rightShoulder = landmarks[12];
-        const leftHip = landmarks[23];
-        const rightHip = landmarks[24];
+        console.log('Points length:', points.length);
 
-        let feedback = "";
-
-        if (leftWrist.y < nose.y && rightWrist.y < nose.y) {
-            feedback = "👏 Both Hands Up!";
-        } else if (leftWrist.y > nose.y && rightWrist.y > nose.y) {
-            feedback = "👇 Hands Down";
-        } else {
-            feedback = "✋ Adjust your hands";
+        if (points.length < 17) {
+            setFeedback('📡 අඩු landmarks');
+            return;
         }
 
-        const torsoY = (leftShoulder.y + rightShoulder.y) / 2;
-        const hipY = (leftHip.y + rightHip.y) / 2;
-        if (torsoY > hipY) feedback += " ⚠️ Torso Bent Forward";
+        const leftWrist = points[15];
+        const rightWrist = points[16];
+        const leftShoulder = points[11];
+        const rightShoulder = points[12];
 
-        return feedback;
+        // අත් detect වෙනද බලන්න
+        console.log('Left Wrist:', leftWrist, 'Right Wrist:', rightWrist);
+
+        if (!leftWrist || !rightWrist) {
+            setFeedback('📡 අත් detect නොවුණා');
+            return;
+        }
+
+        const MARGIN = 0.00;
+        const VISIBILITY_THRESHOLD = 0.7;
+
+        if (
+            leftWrist.visibility < VISIBILITY_THRESHOLD ||
+            rightWrist.visibility < VISIBILITY_THRESHOLD ||
+            leftShoulder.visibility < VISIBILITY_THRESHOLD ||
+            rightShoulder.visibility < VISIBILITY_THRESHOLD
+        ) {
+            setFeedback('📡 පැහැදිලි නැහැ...');
+            return;
+        }
+
+        const isLeftHandUp = leftWrist.y < (leftShoulder.y - MARGIN);
+        const isRightHandUp = rightWrist.y < (rightShoulder.y - MARGIN);
+
+        if (isLeftHandUp && isRightHandUp) setFeedback('✋ අත් ඉහලයි!');
+        else setFeedback('✊ අත් චලනය කරන්න...');
     };
-
 
     return (
         <View style={styles.container}>
@@ -69,28 +87,29 @@ export default function App() {
                     <RNMediapipe
                         width={screenWidth}
                         height={screenHeight * 0.75}
-                        leftArm
-                        rightArm
-                        torso
-                        leftLeg
-                        rightLeg
-                        leftWrist
-                        rightWrist
-                        onLandmark={(data) => {
-                            console.log('Body Landmark Data:', data);
-                        }}
+                        face={false}
+                        leftArm={true}
+                        rightArm={true}
+                        torso={true}
+                        leftLeg={false}
+                        rightLeg={false}
+                        leftWrist={false}
+                        rightWrist={false}
+                        leftAnkle={false}
+                        rightAnkle={false}
+                        onLandmark={handleLandmarks}
                     />
                 </View>
             </View>
 
-
             <View style={styles.feedbackContainer}>
                 <Text style={styles.feedbackText}>{feedback}</Text>
+                {/* රාමු කවුන්ටරය UI හි පෙන්වනු ලැබේ */}
+                <Text style={styles.counterText}>Frame: {frameCounter}</Text>
             </View>
         </View>
     );
 }
-
 
 const styles = StyleSheet.create({
     container: {
@@ -108,7 +127,6 @@ const styles = StyleSheet.create({
     cameraWrapper: {
         width: '100%',
         height: '75%',
-
         backgroundColor: '#000',
         alignItems: 'center',
         justifyContent: 'center',
@@ -120,11 +138,17 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         paddingHorizontal: 25,
         borderRadius: 12,
+        alignItems: 'center', // මධ්‍යයේ තැබීමට
     },
     feedbackText: {
         color: '#00e676',
         fontSize: 18,
         fontWeight: '600',
         textAlign: 'center',
+    },
+    counterText: {
+        color: '#aaaaaa', // අළු පැහැය, debugging සඳහා
+        fontSize: 12,
+        marginTop: 5,
     },
 });
